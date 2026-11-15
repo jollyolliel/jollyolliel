@@ -1,0 +1,96 @@
+{
+  "sections": [
+    {
+      "title": "jollyolliel@oliver",
+      "rows": [
+        [
+          "OS",
+          "Windows 11"
+        ],
+        [
+          "Uptime",
+          "{uptime}"
+        ],
+        [
+          "IDE",
+          "VS Code, Claude Code"
+        ],
+        [
+          "",
+          ""
+        ],
+        [
+          "Languages.Programming",
+          "Python, JavaScript, Java"
+        ],
+        [
+          "Languages.Computer",
+          "HTML, CSS, JSON, SQL"
+        ],
+        [
+          "Languages.Real",
+          "English, Greek"
+        ],
+        [
+          "",
+          ""
+        ],
+        [
+          "Hobbies.Software",
+          "Games, usefull tools, AI agents"
+        ]
+      ]
+    },
+    {
+      "title": "Contact",
+      "rows": [
+        [
+          "GitHub",
+          "jollyolliel"
+        ],
+        [
+          "Email",
+          "droid_ores_9e@icloud.com"
+        ]
+      ]
+    },
+    {
+      "title": "Learning",
+      "rows": [
+        [
+          "Now.Platform",
+          "Cloudflare Workers, Google Cloud Run"
+        ],
+        [
+          "Now.Database",
+          "Postgres (Neon)"
+        ],
+        [
+          "Now.Skill",
+          "Building w/ AI agents, Scaling, Deploying"
+        ]
+      ]
+    },
+    {
+      "title": "GitHub Stats",
+      "rows": [
+        [
+          "Repos",
+          "{repos}"
+        ],
+        [
+          "Stars",
+          "{stars}"
+        ],
+        [
+          "Commits",
+          "{commits}"
+        ],
+        [
+          "Lines of Code",
+          "{loc} ( {adds}++, {dels}-- )"
+        ]
+      ]
+    }
+  ]
+}

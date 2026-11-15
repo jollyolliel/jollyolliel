@@ -1,0 +1,38 @@
+name: Update profile card
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+  push:
+    paths: [build.py, art.txt, profile.json]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Without ACCESS_TOKEN (repo scope) the default token can't see private repos,
+    # so a rebuild would replace the full stats with public-only ones. Skip instead.
+    env:
+      HAS_TOKEN: ${{ secrets.ACCESS_TOKEN != '' }}
+    steps:
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: env.HAS_TOKEN == 'true'
+        run: python build.py
+        env:
+          GH_TOKEN: ${{ secrets.ACCESS_TOKEN }}
+          USER_NAME: jollyolliel
+      - if: env.HAS_TOKEN == 'true'
+        name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Update profile card"
+            git push
+          fi

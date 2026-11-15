@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" font-family="ConsolasFallback,Consolas,monospace" width="985px" height="570px" font-size="16px">
+<style>
+@font-face {src: local('Consolas'), local('Consolas Bold'); font-family: 'ConsolasFallback'; font-display: swap; -webkit-size-adjust: 109%; size-adjust: 109%;}
+.key {fill: #953800;} .value {fill: #0a3069;} .cc {fill: #a3b1c2;}
+text, tspan {white-space: pre;}
+</style>
+<rect width="985px" height="570px" fill="#f6f8fa" rx="15"/>
+<text x="15" y="30" fill="#24292f">
+<tspan x="15" y="30">          .</tspan>
+<tspan x="15" y="50">               .      .</tspan>
+<tspan x="15" y="70">              ..       .. :</tspan>
+<tspan x="15" y="90">              .   .....:  .</tspan>
+<tspan x="15" y="110"> ..      ..-:-===-----::::..</tspan>
+<tspan x="15" y="130"> .:     .---:-=--====-::-:-:..</tspan>
+<tspan x="15" y="150">       :--:::-:-==+%+=-----:::..   .</tspan>
+<tspan x="15" y="170">      .:--:-=++====*==++=-:::::...</tspan>
+<tspan x="15" y="190">      .....-=*##*#*#*=%#***-:......</tspan>
+<tspan x="15" y="210">      ....::-=+*%**%++##+=--::.. ..</tspan>
+<tspan x="15" y="230">--.....:.:++=-=##*#%#*+--......  .</tspan>
+<tspan x="15" y="250">..:--...:-+**=++++###*=---:.  .</tspan>
+<tspan x="15" y="270">  .:::--:+##+=*#%##*++=-==-::..</tspan>
+<tspan x="15" y="290">    .:=+=*#***+***#*=::-*+=-:..</tspan>
+<tspan x="15" y="310">     .=::=#*=-==*#%#+--=--::.:.      .</tspan>
+<tspan x="15" y="330">      . ..-++*#*=**#*=**+=-:-:.</tspan>
+<tspan x="15" y="350">         ..--=#*=+*+++==+=--::..</tspan>
+<tspan x="15" y="370">           ....------===--:::.</tspan>
+<tspan x="15" y="390">             . ............</tspan>
+<tspan x="15" y="410"></tspan>
+<tspan x="15" y="430">                    .</tspan>
+<tspan x="15" y="450">               .    :.</tspan>
+</text>
+<text x="390" y="30" fill="#24292f">
+<tspan x="390" y="30">jollyolliel@oliver</tspan> ———————————————————————————————————————
+<tspan x="390" y="50" class="cc">. </tspan><tspan class="key">OS</tspan>:<tspan class="cc"> ......................................... </tspan><tspan class="value">Windows 11</tspan>
+<tspan x="390" y="70" class="cc">. </tspan><tspan class="key">Uptime</tspan>:<tspan class="cc"> .................... </tspan><tspan class="value">3 years, 6 months on GitHub</tspan>
+<tspan x="390" y="90" class="cc">. </tspan><tspan class="key">IDE</tspan>:<tspan class="cc"> .............................. </tspan><tspan class="value">VS Code, Claude Code</tspan>
+<tspan x="390" y="110" class="cc">. </tspan>
+<tspan x="390" y="130" class="cc">. </tspan><tspan class="key">Languages</tspan>.<tspan class="key">Programming</tspan>:<tspan class="cc"> ........ </tspan><tspan class="value">Python, JavaScript, Java</tspan>
+<tspan x="390" y="150" class="cc">. </tspan><tspan class="key">Languages</tspan>.<tspan class="key">Computer</tspan>:<tspan class="cc"> ............... </tspan><tspan class="value">HTML, CSS, JSON, SQL</tspan>
+<tspan x="390" y="170" class="cc">. </tspan><tspan class="key">Languages</tspan>.<tspan class="key">Real</tspan>:<tspan class="cc"> ......................... </tspan><tspan class="value">English, Greek</tspan>
+<tspan x="390" y="190" class="cc">. </tspan>
+<tspan x="390" y="210" class="cc">. </tspan><tspan class="key">Hobbies</tspan>.<tspan class="key">Software</tspan>:<tspan class="cc"> ...... </tspan><tspan class="value">Games, usefull tools, AI agents</tspan>
+<tspan x="390" y="250">- Contact</tspan> ————————————————————————————————————————————————
+<tspan x="390" y="270" class="cc">. </tspan><tspan class="key">GitHub</tspan>:<tspan class="cc"> .................................... </tspan><tspan class="value">jollyolliel</tspan>
+<tspan x="390" y="290" class="cc">. </tspan><tspan class="key">Email</tspan>:<tspan class="cc"> ........................ </tspan><tspan class="value">droid_ores_9e@icloud.com</tspan>
+<tspan x="390" y="330">- Learning</tspan> ———————————————————————————————————————————————
+<tspan x="390" y="350" class="cc">. </tspan><tspan class="key">Now</tspan>.<tspan class="key">Platform</tspan>:<tspan class="cc"> ..... </tspan><tspan class="value">Cloudflare Workers, Google Cloud Run</tspan>
+<tspan x="390" y="370" class="cc">. </tspan><tspan class="key">Now</tspan>.<tspan class="key">Database</tspan>:<tspan class="cc"> .......................... </tspan><tspan class="value">Postgres (Neon)</tspan>
+<tspan x="390" y="390" class="cc">. </tspan><tspan class="key">Now</tspan>.<tspan class="key">Skill</tspan>:<tspan class="cc"> ... </tspan><tspan class="value">Building w/ AI agents, Scaling, Deploying</tspan>
+<tspan x="390" y="430">- GitHub Stats</tspan> ———————————————————————————————————————————
+<tspan x="390" y="450" class="cc">. </tspan><tspan class="key">Repos</tspan>:<tspan class="cc"> .............................................. </tspan><tspan class="value">21</tspan>
+<tspan x="390" y="470" class="cc">. </tspan><tspan class="key">Stars</tspan>:<tspan class="cc"> ............................................... </tspan><tspan class="value">0</tspan>
+<tspan x="390" y="490" class="cc">. </tspan><tspan class="key">Commits</tspan>:<tspan class="cc"> ........................................... </tspan><tspan class="value">604</tspan>
+<tspan x="390" y="510" class="cc">. </tspan><tspan class="key">Lines of Code</tspan>:<tspan class="cc"> ........ </tspan><tspan class="value">209,043 ( 598,432++, 389,389-- )</tspan>
+</text>
+</svg>
