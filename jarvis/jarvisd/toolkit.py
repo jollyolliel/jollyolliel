@@ -55,6 +55,7 @@ class Context:
     def __init__(self) -> None:
         self._cfg: Config | None = None
         self._mem: Memory | None = None
+        self._work = None
 
     @property
     def cfg(self) -> Config:
@@ -69,6 +70,13 @@ class Context:
             self._mem = Memory(self.cfg)
         return self._mem
 
+    @property
+    def work(self):
+        if self._work is None:
+            from .work import Work
+            self._work = Work(self.mem)
+        return self._work
+
 
 _ctx = Context()
 
@@ -80,6 +88,7 @@ def ctx() -> Context:
 def set_context(cfg: Config, mem: Memory | None = None) -> None:
     _ctx._cfg = cfg
     _ctx._mem = mem
+    _ctx._work = None
 
 
 REGISTRY: dict[str, Tool] = {}

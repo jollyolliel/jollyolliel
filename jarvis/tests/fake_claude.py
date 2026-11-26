@@ -18,8 +18,15 @@ if resume == "gone-session":
     sys.exit(1)
 if "SLOW" in user_text:
     time.sleep(1.5)
+if "--output-format" in args and args[args.index("--output-format") + 1] == "json":
+    print(json.dumps({"type": "result", "is_error": "FAILJOB" in prompt, "result": f"JSON-DONE: {user_text[-60:]}", "session_id": sid}))
+    sys.exit(0)
 emit({"type": "system", "subtype": "init", "session_id": sid, "tools": [],
       "mcp_servers": [{"name": "jarvis", "status": "connected"}]})
+if "SAYTEST" in user_text:
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tu1", "name": "mcp__jarvis__say",
+                                                         "input": {"text": "Okay, looking into that."}}]}})
+    time.sleep(0.3)
 reply = f"ECHO resumed={bool(resume)} core={'core memory' in prompt}: {user_text}"
 emit({"type": "assistant", "message": {"content": [{"type": "text", "text": reply}]}})
 emit({"type": "result", "subtype": "success", "is_error": False, "result": reply,

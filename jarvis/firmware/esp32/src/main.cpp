@@ -8,6 +8,8 @@
 //
 // The brain (Claude Code, memory, tools) lives on the server; this is just ears, a mouth and a button.
 // Audio on the wire is raw PCM: signed 16-bit little-endian, 16 kHz, mono.
+// AUDIO-ONLY device: all feedback is spoken or a tone. Tones: rising pair = ready, short high blip = listening,
+// low blip = sent / thinking, falling pair = error or nothing heard, single mid tone = approved.
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -183,20 +185,47 @@ static size_t recordWhileHeld() {
   return n;
 }
 
-// Play `len` bytes of PCM from a stream as they arrive (len < 0 = until the connection closes).
-static void playStream(Stream *s, int len) {
+// Play a sine tone (earcon). Blocks for `ms`.
+static void playTone(int freq, int ms, int amp = 6000) {
+  int16_t stereo[512];
+  int total = SAMPLE_RATE * ms / 1000;
+  float phase = 0, step = 2.0f * PI * freq / SAMPLE_RATE;
+  while (total > 0) {
+    int n = min(total, 256);
+    for (int i = 0; i < n; i++) {
+      float env = min(1.0f, min((float)(total - i) / 160.0f, 1.0f));  // short fade-out avoids clicks
+      int16_t v = (int16_t)(sinf(phase) * amp * env);
+      phase += step;
+      stereo[2 * i] = v;
+      stereo[2 * i + 1] = v;
+    }
+    size_t written = 0;
+    i2s_write(SPK_PORT, stereo, n * 4, &written, portMAX_DELAY);
+    total -= n;
+  }
+}
+
+// Play PCM from the server as it arrives. len >= 0: exactly that many bytes. len < 0 (streamed reply, ends when the
+// server closes the connection): wait up to idleMs between chunks - the server may be thinking for a while after
+// an acknowledgement ("Okay, I'll look into that").  Returns the number of audio bytes played.
+static size_t playStream(WiFiClient *s, int len, uint32_t idleMs = 45000) {
   uint8_t in[1024];
   int16_t stereo[1024];  // 512 mono samples -> 1024 interleaved
   int remaining = len;
   uint32_t lastData = millis();
   uint8_t carry = 0;
   bool haveCarry = false;
-  while ((remaining > 0 || len < 0) && millis() - lastData < 8000) {
+  size_t played = 0;
+  while ((len < 0 || remaining > 0) && millis() - lastData < idleMs) {
     int avail = s->available();
-    if (avail <= 0) { delay(2); continue; }
-    int want = min(avail, (int)sizeof(in) - (haveCarry ? 1 : 0));
-    if (len >= 0) want = min(want, remaining);
+    if (avail <= 0) {
+      if (len < 0 && !s->connected()) break;  // streamed reply finished
+      delay(2);
+      continue;
+    }
     int off = haveCarry ? 1 : 0;
+    int want = min(avail, (int)sizeof(in) - off);
+    if (len >= 0) want = min(want, remaining);
     if (haveCarry) in[0] = carry;
     int got = s->readBytes(in + off, want);
     if (got <= 0) continue;
@@ -213,64 +242,66 @@ static void playStream(Stream *s, int len) {
     }
     size_t written = 0;
     i2s_write(SPK_PORT, stereo, samples * 4, &written, portMAX_DELAY);
+    played += samples * 2;
   }
   i2s_zero_dma_buffer(SPK_PORT);
+  return played;
 }
 #else
 static void i2sInit() {}
 static size_t recordWhileHeld() { return 0; }
-static void playStream(Stream *, int) {}
+static void playTone(int, int, int = 0) {}
+static size_t playStream(WiFiClient *, int, uint32_t = 0) { return 0; }
 #endif
 
 // ---------------------------------------------------------------- server calls
-// Handle a response that carries audio + X-Jarvis-* headers. Returns the HTTP status.
-static int handleAudioResponse(HTTPClient &http, int code) {
+// Handle a response that carries audio. Returns the bytes of audio played (0 = nothing came back).
+static size_t handleAudioResponse(HTTPClient &http, int code) {
   if (code != 200) {
     Serial.printf("server said %d: %s\n", code, http.getString().c_str());
-    return code;
+    return 0;
   }
-  String status = http.header("X-Jarvis-Status");
   String transcript = urlDecode(http.header("X-Jarvis-Transcript"));
-  String text = urlDecode(http.header("X-Jarvis-Text"));
-  if (transcript.length()) Serial.printf("you:    %s\n", transcript.c_str());
-  if (text.length()) Serial.printf("jarvis: %s\n", text.c_str());
-  int len = http.getSize();
-  if (len != 0) playStream(http.getStreamPtr(), len);
-  return code;
+  if (transcript.length()) Serial.printf("you: %s\n", transcript.c_str());
+  return playStream(http.getStreamPtr(), http.getSize());
 }
 
-static const char *kAudioHeaders[] = {"X-Jarvis-Status", "X-Jarvis-Text", "X-Jarvis-Transcript"};
+static const char *kAudioHeaders[] = {"X-Jarvis-Status", "X-Jarvis-Transcript"};
 
 static void sendVoice(size_t samples) {
   if (samples < SAMPLE_RATE / 5) { Serial.println("(too short, ignored)"); return; }
   Serial.printf("sending %.1fs of audio...\n", (float)samples / SAMPLE_RATE);
   led(true);
+  playTone(440, 60);  // "got it, thinking"
+  size_t played = 0;
   Conn c;
   if (c.begin("/v1/voice", 120000)) {
-    c.http.collectHeaders(kAudioHeaders, 3);
+    c.http.collectHeaders(kAudioHeaders, 2);
     c.http.addHeader("Content-Type", "audio/L16;rate=16000");
     int code = c.http.POST((uint8_t *)recBuf, samples * sizeof(int16_t));
-    if (code > 0) handleAudioResponse(c.http, code);
+    if (code > 0) played = handleAudioResponse(c.http, code);
     else Serial.printf("request failed: %s\n", HTTPClient::errorToString(code).c_str());
     c.http.end();
   }
   led(false);
+  if (played == 0) { playTone(520, 90); playTone(330, 160); }  // nothing came back: falling "huh?"
 }
 
 static void approvePending() {
   Conn c;
   if (!c.begin("/v1/approvals/accept?audio=1", 30000)) return;
-  c.http.collectHeaders(kAudioHeaders, 3);
+  c.http.collectHeaders(kAudioHeaders, 2);
   c.http.addHeader("Content-Type", "application/json");
   int code = c.http.POST("{}");
-  if (code > 0) {
-    if (code == 200 || code == 409) {
-      // 200 = audio confirmation; 409 = JSON error (nothing pending)
-      if (code == 200) handleAudioResponse(c.http, code);
-      else Serial.println("nothing is waiting for approval");
-    } else {
-      Serial.printf("approve failed: %d\n", code);
-    }
+  if (code == 200) {
+    playTone(660, 120);
+    handleAudioResponse(c.http, code);
+  } else if (code == 409) {
+    Serial.println("nothing is waiting for approval");
+    playTone(520, 90); playTone(330, 160);
+  } else {
+    Serial.printf("approve failed: %d\n", code);
+    playTone(520, 90); playTone(330, 160);
   }
   c.http.end();
 }
@@ -314,9 +345,9 @@ static void pollEvents() {
 #if AUDIO_ENABLED
     Conn a;
     if (a.begin(String("/v1/events/") + id + "/audio", 60000)) {
-      a.http.collectHeaders(kAudioHeaders, 3);
+      a.http.collectHeaders(kAudioHeaders, 2);
       int ac = a.http.GET();
-      if (ac > 0) handleAudioResponse(a.http, ac);
+      if (ac > 0) { playTone(880, 70); handleAudioResponse(a.http, ac); }
       a.http.end();
     }
 #endif
@@ -335,6 +366,7 @@ void setup() {
   if (AUDIO_ENABLED) i2sInit();
   connectWiFi();
   Serial.println(AUDIO_ENABLED ? "ready: hold the button to talk, or type here" : "ready: type here (audio disabled)");
+  if (AUDIO_ENABLED && WiFi.status() == WL_CONNECTED) { playTone(523, 90); playTone(784, 140); }  // ready: rising pair
 }
 
 void loop() {
@@ -350,6 +382,7 @@ void loop() {
   if (down && !wasDown) downAt = millis();
   if (down && AUDIO_ENABLED && millis() - downAt > HOLD_MS) {
     led(true);
+    playTone(1000, 40, 3000);  // listening
     size_t n = recordWhileHeld();
     led(false);
     taps = 0;

@@ -220,3 +220,6 @@ def plugin_call(tool: str, args: dict | None = None) -> str:  # noqa: A002
         raise KeyError(f"no active plugin tool named {tool!r}")
     audit(ctx().cfg, "plugin_call", tool=tool)
     return call_tool(tool, args or {})
+
+
+from . import tools_home, tools_work  # noqa: E402,F401  (say/todos/notes/tasks/schedules; Sonos/Hue)

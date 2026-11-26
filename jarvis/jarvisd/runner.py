@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -13,6 +12,7 @@ from pathlib import Path
 
 from .config import ROOT, Config
 from .memory import Memory
+from .procutil import group_popen_kwargs, kill_tree
 from .prompt import PLUGIN_README, SYSTEM_PROMPT, build_context
 
 BASE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch",
@@ -49,7 +49,7 @@ class ClaudeRunner:
             "args": ["-m", "jarvisd.mcp_server"],
             "env": {"JARVIS_HOME": str(self.cfg.home), "PYTHONPATH": str(ROOT),
                     "JARVIS_SELF_MOD": self.cfg.self_mod, "JARVIS_TZ": self.cfg.tz,
-                    "JARVIS_CLAUDE_BIN": self.cfg.claude_bin,
+                    "JARVIS_CLAUDE_BIN": self.cfg.claude_bin, "JARVIS_TOOLSET": "full",
                     "CLAUDE_CONFIG_DIR": str(self.cfg.claude_home)},
         }}})
 
@@ -70,14 +70,14 @@ class ClaudeRunner:
         return cmd
 
     # -- one run -------------------------------------------------------------
-    def _run_once(self, prompt: str, session_id: str | None) -> RunResult:
+    def _run_once(self, prompt: str, session_id: str | None, on_say=None) -> RunResult:
         cmd = self.build_cmd(session_id)
         t0 = time.time()
         env = dict(os.environ, JARVIS_HOME=str(self.cfg.home))
         try:
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, encoding="utf-8", cwd=self.cfg.workspace, env=env,
-                                    start_new_session=True)
+                                    **group_popen_kwargs())
         except FileNotFoundError:
             return RunResult(False, "", error=f"cannot find the claude CLI ({self.cfg.claude_bin!r}). "
                                               "Install Claude Code and run `claude setup-token`.")
@@ -85,10 +85,7 @@ class ClaudeRunner:
 
         def _kill() -> None:
             timed_out.set()
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            kill_tree(proc)
 
         timer = threading.Timer(self.cfg.turn_timeout, _kill)
         timer.start()
@@ -107,6 +104,7 @@ class ClaudeRunner:
         except BrokenPipeError:
             pass
 
+        said: set = set()
         sid = None
         final: dict | None = None
         last_text = ""
@@ -128,7 +126,16 @@ class ClaudeRunner:
                 texts = [b.get("text", "") for b in blocks if b.get("type") == "text"]
                 if texts:
                     last_text = "\n".join(texts).strip() or last_text
-                tools += [b.get("name", "?") for b in blocks if b.get("type") == "tool_use"]
+                for b in blocks:
+                    if b.get("type") != "tool_use":
+                        continue
+                    tools.append(b.get("name", "?"))
+                    if b.get("name", "").endswith("__say") and on_say and b.get("id") not in said:
+                        said.add(b.get("id"))
+                        try:
+                            on_say(str((b.get("input") or {}).get("text", "")).strip())
+                        except Exception:  # noqa: BLE001 - a broken listener must not kill the turn
+                            pass
             elif t == "result":
                 final = ev
         proc.wait()
@@ -157,7 +164,7 @@ class ClaudeRunner:
         with self._guard:
             return self._thread_locks.setdefault(thread, threading.Lock())
 
-    def ask(self, text: str, thread: str = "main", channel: str = "text") -> RunResult:
+    def ask(self, text: str, thread: str = "main", channel: str = "text", on_say=None) -> RunResult:
         """Run one turn in `thread`, keeping a persistent Claude session per thread."""
         with self.lock_for(thread):
             st = self.mem.thread_get(thread)
@@ -169,11 +176,11 @@ class ClaudeRunner:
             core_now = self.mem.core_hash()
             include_core = (sid is None) or st["core_hash"] != core_now
             prompt = build_context(self.cfg, self.mem, text, channel, include_core) + text
-            res = self._run_once(prompt, sid)
+            res = self._run_once(prompt, sid, on_say)
             if sid and not res.ok and ("No conversation found" in (res.error + res.text) or not res.session_id):
                 # The old session is gone (or unusable): start fresh once, with core memory re-injected.
                 prompt = build_context(self.cfg, self.mem, text, channel, True) + text
-                res = self._run_once(prompt, None)
+                res = self._run_once(prompt, None, on_say)
                 st["turns"] = 0
             if res.ok or res.session_id:
                 self.mem.thread_update(thread, session_id=res.session_id or sid,

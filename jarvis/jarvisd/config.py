@@ -57,6 +57,9 @@ class Config:
     token: str
     stt: str                 # "", "elevenlabs" or "cmd"
     tts: str
+    worker_model: str = "sonnet"
+    worker_timeout: int = 1800
+    cloud_session: str = ""   # id of a persistent Claude cloud session used as the fallback worker
     core_max_chars: int = 3000
 
     @classmethod
@@ -76,7 +79,7 @@ class Config:
             audit_path=h / "audit.log",
             claude_bin=e("JARVIS_CLAUDE_BIN", "claude"),
             claude_home=claude_home,
-            model=e("JARVIS_MODEL", "sonnet"),
+            model=e("JARVIS_MODEL", "haiku"),
             effort=e("JARVIS_EFFORT", ""),
             max_turns=int(e("JARVIS_MAX_TURNS", "12")),
             turn_timeout=int(e("JARVIS_TURN_TIMEOUT", "300")),
@@ -90,6 +93,9 @@ class Config:
             token=e("JARVIS_TOKEN", ""),
             stt=e("JARVIS_STT", "").strip().lower(),
             tts=e("JARVIS_TTS", "").strip().lower(),
+            worker_model=e("JARVIS_WORKER_MODEL", "sonnet"),
+            worker_timeout=int(e("JARVIS_WORKER_TIMEOUT", "1800")),
+            cloud_session=e("JARVIS_CLOUD_SESSION", "").strip(),
         )
         if cfg.self_mod not in ("approve", "auto", "off"):
             raise SystemExit("JARVIS_SELF_MOD must be approve, auto or off")
@@ -97,7 +103,7 @@ class Config:
 
     def ensure_dirs(self) -> None:
         for d in (self.home, self.workspace, self.plugins_dir, self.pending_dir,
-                  self.workspace / "artifacts", self.workspace / "notes",
+                  self.workspace / "artifacts", self.workspace / "notes", self.workspace / "research", self.workspace / "projects",
                   self.home / "playbooks"):
             d.mkdir(parents=True, exist_ok=True)
         # Token files and the DB hold private data.

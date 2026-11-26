@@ -48,7 +48,7 @@ class McpTests(HomeCase):
             self.assertIn("Likes tea", m.call("recall", query="tea")[1])
             err, text = m.call("nope")
             self.assertTrue(err)
-            self.assertIn("unknown tool", text)
+            self.assertIn("not available", text)
             self.assertEqual(m.rpc("bogus")["error"]["code"], -32601)
             self.assertTrue(m.call("remind", text="x", in_minutes=1)[1].startswith("reminder #"))
             self.assertTrue(m.call("remind", text="x", at="2001-01-01 10:00")[0])      # in the past -> error

@@ -69,6 +69,23 @@ def cmd_memory(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_home(cfg: Config, args) -> int:
+    from . import home
+    if args.action == "discover":
+        print("sonos:", home.sonos_discover(cfg) or "none found")
+        print("hue bridges:", home.hue_discover() or "none found")
+    elif args.action == "pair-hue":
+        bridge = args.bridge or (home.hue_discover() or [None])[0]
+        if not bridge:
+            print("no bridge found; pass --bridge IP")
+            return 1
+        print("Press the round button on the Hue bridge, then hit Enter within 30s...")
+        input()
+        home.hue_pair(cfg, bridge)
+        print("paired with", bridge)
+    return 0
+
+
 def cmd_token(cfg: Config, args) -> int:
     print(cfg.ensure_token())
     return 0
@@ -107,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name", nargs="?"); p.add_argument("--id", type=int, help="approval request id (default: newest)")
     p.set_defaults(fn=cmd_plugins)
     m = sub.add_parser("memory", help="inspect memory"); m.add_argument("query", nargs="?", default=""); m.set_defaults(fn=cmd_memory)
+    h = sub.add_parser("home", help="smart home setup"); h.add_argument("action", choices=["discover", "pair-hue"])
+    h.add_argument("--bridge"); h.set_defaults(fn=cmd_home)
     sub.add_parser("token", help="print the device token").set_defaults(fn=cmd_token)
     sub.add_parser("doctor", help="check the setup").set_defaults(fn=cmd_doctor)
     args = ap.parse_args(argv)

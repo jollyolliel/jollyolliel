@@ -177,11 +177,11 @@ def queue_message(cfg: Config, session_id: str, message: str, force: bool = Fals
     """Send `message` into a local session as a new turn, in a detached process.
 
     The reply is delivered later as a device event (see bgsend.py)."""
-    import subprocess
     import sys
     import uuid
 
     from .audit import audit
+    from .procutil import detached_popen, pythonpath_env
 
     p = find_session(cfg, session_id)
     s = _summarize(p, cfg)
@@ -200,11 +200,8 @@ def queue_message(cfg: Config, session_id: str, message: str, force: bool = Fals
     job.write_text(json.dumps({
         "session_id": s["id"], "cwd": s["cwd"], "message": message, "label": s["title"][:60],
     }), encoding="utf-8")
-    env = dict(__import__("os").environ, JARVIS_HOME=str(cfg.home))
     root = str(Path(__file__).resolve().parent.parent)
-    env["PYTHONPATH"] = root + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    subprocess.Popen([sys.executable, "-m", "jarvisd.bgsend", str(job)], env=env,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True, cwd=root)
+    env = pythonpath_env(root, dict(__import__("os").environ, JARVIS_HOME=str(cfg.home)))
+    detached_popen([sys.executable, "-m", "jarvisd.bgsend", str(job)], env=env, cwd=root)
     audit(cfg, "session_message", session=s["id"], title=s["title"], message=message[:500])
     return {"queued": True, "session": s["id"][:8], "title": s["title"]}

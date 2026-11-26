@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hmac
 import json
+import queue
+import re
 import threading
 import time
 import urllib.parse
@@ -11,7 +13,9 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from . import __version__, builtin, selfmod  # noqa: F401
+from . import __version__, builtin, selfmod, worker  # noqa: F401
+from . import schedule as sched
+from .mcp_server import handle as mcp_handle
 from .audit import audit
 from .config import Config
 from .memory import Memory
@@ -31,6 +35,8 @@ class Job:
     lock: threading.Lock = field(default_factory=threading.Lock)
     result: dict[str, Any] | None = None
     announce: bool = False
+    said: list = field(default_factory=list)
+    on_say: Any = None
 
 
 class App:
@@ -43,6 +49,9 @@ class App:
         self.runner = ClaudeRunner(cfg, self.mem)
         self.speech = Speech(cfg)
         self.jobs: dict[str, Job] = {}
+        from .toolkit import ctx
+        self.work = ctx().work
+        self._stop = threading.Event()
 
     # -- conversation -------------------------------------------------------
     def _shape(self, res) -> dict[str, Any]:
@@ -55,9 +64,20 @@ class App:
                 "speech": "Sorry, I hit a problem and couldn't finish that.", "error": err[:400],
                 "links": [], "ms": res.ms, "tools": res.tools}
 
+    def _say(self, job: Job, text: str) -> None:
+        if not text:
+            return
+        with job.lock:
+            job.said.append(text)
+            if job.announce:                      # the caller already hung up: queue it for the device
+                self.mem.add_event("say", text)
+            elif job.on_say:
+                job.on_say(text)
+
     def _run_job(self, job: Job, text: str, thread: str, channel: str) -> None:
         try:
-            out = self._shape(self.runner.ask(text, thread, channel))
+            out = self._shape(self.runner.ask(text, thread, channel, on_say=lambda t: self._say(job, t)))
+            out["said"] = list(job.said)
         except Exception as exc:  # noqa: BLE001 - never let a worker thread die silently
             out = {"status": "error", "ok": False, "reply": "Sorry, something broke.", "speech": "Sorry, something broke.",
                    "error": f"{type(exc).__name__}: {exc}", "links": []}
@@ -67,8 +87,10 @@ class App:
             if job.announce:
                 self.mem.add_event("result", out["speech"], meta={"job": job.id, "links": out.get("links", [])})
 
-    def ask(self, text: str, thread: str = "main", channel: str = "text", budget: float | None = None) -> dict[str, Any]:
+    def ask(self, text: str, thread: str = "main", channel: str = "text", budget: float | None = None,
+            on_say=None) -> dict[str, Any]:
         job = Job(uuid.uuid4().hex[:8])
+        job.on_say = on_say
         self.jobs[job.id] = job
         for old in [k for k, j in self.jobs.items() if j.done.is_set() and k != job.id][:-20]:
             self.jobs.pop(old, None)
@@ -80,7 +102,49 @@ class App:
                 return {**job.result, "job_id": job.id}
             job.announce = True
         msg = "Working on it. I'll tell you when I'm done."
-        return {"status": "pending", "ok": True, "reply": msg, "speech": msg, "links": [], "job_id": job.id}
+        return {"status": "pending", "ok": True, "reply": msg, "speech": msg, "links": [], "job_id": job.id,
+                "said": list(job.said)}
+
+    # -- scheduler ----------------------------------------------------------------
+    def tick_schedules(self, now: float | None = None) -> int:
+        now = now or time.time()
+        fired = 0
+        for sc in self.work.sched_due(now):
+            kind, _ = sched.normalize(sc["spec"])
+            overdue = now - (sc["next_run"] or now)
+            try:
+                nxt = sched.next_run(sc["spec"], now, self.cfg.tz, last_run=now)
+            except Exception:  # noqa: BLE001
+                nxt = None
+            self.work.sched_mark(sc["id"], now, nxt)           # mark first so a crash can never double-fire
+            if overdue > 3600 and kind != "once":
+                continue                                        # server was off for ages: skip the stale run
+            fired += 1
+            audit(self.cfg, "schedule_fire", name=sc["name"], mode=sc["mode"])
+            if sc["mode"] == "say":
+                self.mem.add_event("scheduled", sc["prompt"])
+            elif sc["mode"] == "task":
+                try:
+                    worker.start(self.cfg, self.mem, self.work, "general", sc["name"], sc["prompt"])
+                except Exception as exc:  # noqa: BLE001
+                    self.mem.add_event("scheduled", f"I couldn't start the scheduled task {sc['name']}: {exc}")
+            else:
+                threading.Thread(target=self._scheduled_ask, args=(sc,), daemon=True).start()
+        return fired
+
+    def _scheduled_ask(self, sc: dict) -> None:
+        out = self.ask(f"[Scheduled job '{sc['name']}' - the user is not speaking to you; "
+                       f"run it and speak the result] {sc['prompt']}", "sched", "voice", budget=3600)
+        self.mem.add_event("scheduled", out["speech"])
+
+    def start_background(self) -> None:
+        def loop() -> None:
+            while not self._stop.wait(15):
+                try:
+                    self.tick_schedules()
+                except Exception as exc:  # noqa: BLE001
+                    print("[scheduler]", exc)
+        threading.Thread(target=loop, daemon=True, name="scheduler").start()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -128,6 +192,51 @@ class Handler(BaseHTTPRequestHandler):
         hdr.update(extra or {})
         self._send(200, pcm, f"audio/L16;rate={RATE}", hdr)
 
+    def _speak_stream(self, text: str) -> bool:
+        """Synthesize `text` a sentence at a time and write it to the open response. False if the client left."""
+        parts = [p for p in re.split(r"(?<=[.!?])\s+", text.strip()) if p]
+        merged: list[str] = []
+        for p in parts:
+            if merged and len(merged[-1]) < 40:
+                merged[-1] += " " + p
+            else:
+                merged.append(p)
+        try:
+            for chunk in merged:
+                pcm = self.app.speech.synthesize(chunk)
+                self.wfile.write(pcm)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            return False
+        except SpeechError as exc:
+            print("[tts]", exc)
+        return True
+
+    def _voice_stream(self, transcript: str) -> None:
+        """Respond with audio as it becomes available: say() acknowledgements first, then the answer.
+        No Content-Length: the body ends when the connection closes (simple for the ESP32 to play)."""
+        q: queue.Queue = queue.Queue()
+        threading.Thread(target=lambda: q.put(("final", self.app.ask(
+            transcript, "main", "voice", on_say=lambda t: q.put(("say", t))))), daemon=True).start()
+        self.send_response(200)
+        self.send_header("Content-Type", f"audio/L16;rate={RATE}")
+        self.send_header("X-Jarvis-Transcript", urllib.parse.quote(transcript[:300]))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        spoke = False
+        while True:
+            kind, val = q.get()
+            if kind == "say":
+                spoke = True
+                if not self._speak_stream(clean_for_speech(val, 300)):
+                    return
+                continue
+            if val["status"] == "pending" and spoke:
+                return                                           # already acknowledged; the result arrives as an event
+            self._speak_stream(val["speech"])
+            return
+
     # -- routing ----------------------------------------------------------------
     def do_GET(self) -> None:
         u = urllib.parse.urlparse(self.path)
@@ -139,8 +248,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "version": __version__})
             if not self._authed():
                 return
+            if u.path == "/v1/companion/poll":
+                name = q.get("name", ["laptop"])[0][:40]
+                end = time.time() + min(float(q.get("wait", ["20"])[0]), 30)
+                while True:
+                    self.app.work.companion_seen(name)
+                    job = self.app.work.claim_job("laptop")
+                    if job or time.time() >= end:
+                        break
+                    time.sleep(1)
+                return self._json(200, {"job": {k: job[k] for k in ("id", "kind", "title", "prompt", "cwd")} if job else None})
             if u.path == "/v1/events":
-                evs = self.app.mem.due_events(q.get("client", ["default"])[0])
+                client = q.get("client", ["default"])[0]
+                end = time.time() + min(float(q.get("wait", ["0"])[0]), 25)
+                while True:
+                    evs = self.app.mem.due_events(client)
+                    if evs or time.time() >= end:
+                        break
+                    time.sleep(0.5)
                 return self._json(200, {"events": [{"id": e["id"], "kind": e["kind"], "text": e["text"],
                                                     "links": e["meta"].get("links", [])} for e in evs],
                                         "approvals": len(self.app.mem.pending_approvals())})
@@ -155,6 +280,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/v1/plugins":
                 return self._json(200, {**selfmod.list_plugins(self.app.cfg), "mode": self.app.cfg.self_mod,
                                         "approvals": self.app.mem.pending_approvals()})
+            if u.path == "/v1/tasks":
+                return self._json(200, {"tasks": self.app.work.jobs_list(20), "companions": self.app.work.companion_online(),
+                                        "todos": self.app.work.todo_list("open"), "schedules": self.app.work.sched_list()})
             if u.path == "/v1/memory":
                 m = self.app.mem
                 query = q.get("q", [""])[0]
@@ -187,11 +315,21 @@ class Handler(BaseHTTPRequestHandler):
                 if len(audio) < 3200:  # < 0.1 s
                     return self._audio(b"", "", "empty")
                 transcript = app.speech.transcribe(audio)
-                tr_hdr = {"X-Jarvis-Transcript": urllib.parse.quote(transcript[:300])}
                 if not transcript.strip():
-                    return self._audio(b"", "", "empty", tr_hdr)
-                out = app.ask(transcript, "main", "voice")
-                return self._audio(app.speech.synthesize(out["speech"]), out["speech"], out["status"], tr_hdr)
+                    return self._audio(b"", "", "empty")
+                return self._voice_stream(transcript)
+            if u.path == "/mcp":     # lets other Claude sessions (anywhere) use notes / to-dos / memory
+                resp = mcp_handle(self._body_json(), "external")
+                if resp is None:
+                    return self._send(202, b"", "application/json")
+                return self._json(200, resp)
+            if u.path == "/v1/companion/result":
+                body = self._body_json()
+                job = app.work.job_get(str(body.get("id", "")))
+                if not job or job["where_"] != "laptop":
+                    return self._json(404, {"error": "no such laptop job"})
+                worker.finish(app.cfg, app.mem, app.work, job, bool(body.get("ok")), str(body.get("result", ""))[:20000])
+                return self._json(200, {"ok": True})
             if u.path == "/v1/speak":
                 body = self._body_json()
                 return self._audio(app.speech.synthesize(str(body.get("text", ""))[:1000]), str(body.get("text", "")), "ok")
@@ -238,6 +376,7 @@ def serve(cfg: Config) -> None:
     print(f"jarvisd {__version__} listening on http://{cfg.host}:{cfg.port}  (model={cfg.model}, self_mod={cfg.self_mod})")
     print(f"device token is stored at {cfg.home / 'token'}" if not __import__('os').environ.get("JARVIS_TOKEN") else "device token from JARVIS_TOKEN")
     print(f"voice: stt={cfg.stt or 'off'} tts={cfg.tts or 'off'}")
+    app.start_background()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

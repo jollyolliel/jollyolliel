@@ -22,7 +22,7 @@ class ServerCase(HomeCase):
         try:
             with urllib.request.urlopen(r, timeout=30) as resp:
                 b = resp.read()
-                return resp.status, (b if raw else json.loads(b)), resp.headers
+                return resp.status, (b if raw else json.loads(b or b"{}")), resp.headers
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read() or b"{}"), e.headers
 
@@ -110,9 +110,7 @@ class VoiceTests(ServerCase):
         s, audio, h = self.req("/v1/voice", pcm, raw=True)
         self.assertEqual(s, 200)
         self.assertEqual(h["Content-Type"], "audio/L16;rate=16000")
-        self.assertEqual(h["X-Jarvis-Status"], "done")
         self.assertIn("heard", h["X-Jarvis-Transcript"])
-        self.assertIn("ECHO", h["X-Jarvis-Text"])
         self.assertGreater(len(audio), 16000)                                         # >0.5 s of 16 kHz s16le audio came back
         s, audio, h = self.req("/v1/voice", b"\0" * 100, raw=True)                    # too short -> empty, no LLM call
-        self.assertEqual((len(audio), h["X-Jarvis-Status"]), (0, "empty"))
+        self.assertEqual((len(audio), h["X-Jarvis-Status"]), (0, "empty"))   # non-streamed early exit keeps its status header
