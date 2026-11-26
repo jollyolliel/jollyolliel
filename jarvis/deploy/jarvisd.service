@@ -1,0 +1,20 @@
+# sudo cp deploy/jarvisd.service /etc/systemd/system/ && sudo systemctl enable --now jarvisd
+# Edit User=, WorkingDirectory= and the EnvironmentFile path first.
+[Unit]
+Description=Jarvis brain (jarvisd)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=jarvis
+WorkingDirectory=/opt/jarvis
+EnvironmentFile=/opt/jarvis/.env
+ExecStart=/usr/bin/python3 -m jarvisd serve
+Restart=on-failure
+RestartSec=5
+# Hardening that does not get in the way of running `claude`:
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
